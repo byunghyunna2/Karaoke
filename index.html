@@ -289,8 +289,20 @@ async function filterEmbeddable(hits) {
   store('kc_emb', emb);
   return hits.filter(h => emb[h.id] !== false);
 }
+// Paste a YouTube link (or "id:VIDEOID") in the search box to queue that exact video.
+async function addById(id) {
+  let song = { id, title: 'Video ' + id, channel: '', thumb: 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg' };
+  try {
+    const j = await api('videos', { part: 'snippet,status', id });
+    const v = j.items?.[0];
+    if (v) { song.title = v.snippet.title; song.channel = v.snippet.channelTitle; toast('YouTube says embeddable: ' + v.status.embeddable); }
+  } catch (e) {}
+  enqueue(song);
+}
 async function search() {
   const q = $('#q').value.trim(); if (!q) return;
+  const m = q.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || q.match(/^id:\s*([\w-]{11})$/i);
+  if (m) return addById(m[1]);
   if (!songs) { try { songs = await dbAll(); } catch (e) { songs = []; } }
   if (!songs.length) return liveSearch();
   setSearching(true);
