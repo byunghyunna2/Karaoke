@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Karaoke Queue</title>
+<style>
+:root{--bg:#14121c;--panel:#1d1a29;--line:#322d45;--text:#f1eef9;--dim:#9c95b5;--accent:#ff4f9a;--accent2:#ffd24a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,"Noto Sans KR","Noto Sans JP",sans-serif}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#1a0b14;font-weight:700}
+input,textarea{font:inherit;color:var(--text);background:#0f0d16;border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
+.app{display:grid;grid-template-columns:1fr 340px;height:100dvh}
+.main{display:flex;flex-direction:column;min-height:0;min-width:0}
+.stage{flex:1 1 auto;min-height:0;background:#000;display:flex;justify-content:center;transition:flex-basis .2s}
+.searching .stage{flex:0 0 38%}
+.screen{aspect-ratio:16/9;height:100%;max-width:100%}
+.screen iframe{width:100%;height:100%;display:block}
+.empty{display:grid;place-items:center;height:100%;color:var(--dim);text-align:center;padding:16px}
+.searchbar{display:flex;gap:8px;padding:10px;background:var(--panel);border-top:1px solid var(--line)}
+.searchbar input{flex:1}
+.results{display:none;flex:1 1 0;min-height:0;overflow:auto;background:var(--bg)}
+.searching .results{display:block}
+.row{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.row img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;flex:none}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.row .t small{color:var(--dim)}
+.side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.side header{display:flex;justify-content:space-between;align-items:center;padding:10px;border-bottom:1px solid var(--line)}
+.side h2{margin:0;font-size:16px}
+.now{padding:10px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,#3a1630,transparent)}
+.now small{color:var(--accent2)}
+.list{flex:1;overflow:auto;min-height:0}
+.list .row img{width:64px}
+.ctl{display:flex;gap:4px}
+.ctl button{padding:4px 8px}
+.msg{padding:14px;color:var(--dim)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;max-width:520px;width:92%}
+dialog::backdrop{background:#000a}
+dialog label{display:block;margin:12px 0 4px;color:var(--dim)}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#000d;padding:8px 14px;border-radius:20px;display:none;z-index:9}
+@media (max-width:800px){
+ .app{grid-template-columns:1fr;grid-template-rows:62% 1fr}
+ .side{border-left:0;border-top:1px solid var(--line)}
+ .searching .app{grid-template-rows:75% 1fr}
+}
+@media (prefers-reduced-motion:reduce){.stage{transition:none}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+ <section class="main">
+  <div class="stage"><div class="screen" id="screen"><div id="yt"></div></div></div>
+  <div class="searchbar">
+   <input id="q" type="search" placeholder="Search TJ / Kumyoung songs" enterkeyhint="search" autocomplete="off">
+   <button class="primary" id="go">Search</button>
+   <button id="close" hidden>Close</button>
+  </div>
+  <div class="results" id="results"></div>
+ </section>
+ <aside class="side">
+  <header><h2>Queue</h2><span><button id="skip">Skip</button> <button id="cfg">Settings</button></span></header>
+  <div class="now" id="now" hidden></div>
+  <div class="list" id="list"></div>
+ </aside>
+</div>
+<div id="toast"></div>
+
+<dialog id="dlg">
+ <h2 style="margin-top:0">Settings</h2>
+ <label for="key">YouTube Data API key</label>
+ <input id="key" autocomplete="off">
+ <label for="chs">Official channels (one per line: @handle or channel ID starting with UC)</label>
+ <textarea id="chs" rows="4" placeholder="@example-handle&#10;UCxxxxxxxxxxxxxxxxxxxxxx"></textarea>
+ <p class="msg" id="syncst" style="padding:10px 0 0">Sync once to search on your device without using API quota. Until then, searches use live YouTube search.</p>
+ <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
+  <button id="sync">Sync songs</button>
+  <button id="cancel">Cancel</button><button class="primary" id="save">Save</button>
+ </p>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+let cfg = load('kc_cfg', { key: '', channels: [], ids: {} });
+let st = load('kc_state', { now: null, q: [] });
+let player = null, ready = false, pending = false;
+
+const dec = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 6000); };
+const save = () => store('kc_state', st);
+
+/* ---------- Player ---------- */
+const tag = document.createElement('script');
+tag.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(tag);
+
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player('yt', {
+    width: '100%', height: '100%',
+    playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, ...(location.protocol.startsWith('http') && { origin: location.origin, widget_referrer: location.href }) },
+    events: {
+      onReady: () => { ready = true; if (st.now) (pending ? player.loadVideoById(st.now.id) : player.cueVideoById(st.now.id)); pending = false; },
+      onStateChange: e => { if (e.data === YT.PlayerState.ENDED) next(); },
+      onError: e => {
+        const c = e.data;
+        if (c === 101 || c === 150) { toast('Embedding disabled for this video (error ' + c + '). Skipping.'); next(); }
+        else if (c === 153 || c === 152) { toast('Player error ' + c + ': this page must be opened from an https address (e.g. GitHub Pages), not a local file or preview.'); }
+        else { toast('Player error ' + c + ' (2 bad id, 5 html5 error, 100 removed).'); }
+      }
+    }
+  });
+};
+
+function play(song) {
+  st.now = song; save(); render();
+  if (ready) player.loadVideoById(song.id); else pending = true;
+}
+function next() {
+  const s = st.q.shift();
+  st.now = s || null; save(); render();
+  if (s && ready) player.loadVideoById(s.id);
+  else if (!s && ready) player.stopVideo();
+}
+function enqueue(song) {
+  if (!st.now) play(song); else { st.q.push(song); save(); render(); }
+  toast('Added: ' + song.title.slice(0, 40));
+}
+function move(i, d) {
+  const j = i + d; if (j < 0 || j >= st.q.length) return;
+  [st.q[i], st.q[j]] = [st.q[j], st.q[i]]; save(); render();
+}
+function remove(i) { st.q.splice(i, 1); save(); render(); }
+
+/* ---------- Queue UI ---------- */
+function row(song, buttons) {
+  const r = document.createElement('div'); r.className = 'row';
+  const img = document.createElement('img'); img.src = song.thumb; img.alt = ''; img.loading = 'lazy';
+  const t = document.createElement('div'); t.className = 't';
+  const b = document.createElement('b'); b.textContent = song.title;
+  const s = document.createElement('small'); s.textContent = song.channel || '';
+  t.append(b, s); r.append(img, t, buttons);
+  return r;
+}
+function btn(label, fn, cls, title) {
+  const b = document.createElement('button'); b.textContent = label; b.onclick = fn;
+  if (cls) b.className = cls; if (title) b.title = title; b.setAttribute('aria-label', title || label);
+  return b;
+}
+function render() {
+  const now = $('#now');
+  now.hidden = !st.now;
+  if (st.now) { now.innerHTML = '<small>Now playing</small><div></div>'; now.lastChild.textContent = st.now.title; }
+  const list = $('#list'); list.replaceChildren();
+  if (!st.q.length) {
+    const m = document.createElement('div'); m.className = 'msg';
+    m.textContent = st.now ? 'Nothing queued. Search and tap Add.' : 'Search for a song and tap Add to start.';
+    list.append(m);
+  }
+  st.q.forEach((s, i) => {
+    const c = document.createElement('div'); c.className = 'ctl';
+    c.append(btn('▲', () => move(i, -1), '', 'Move up'), btn('▼', () => move(i, 1), '', 'Move down'), btn('✕', () => remove(i), '', 'Remove'));
+    list.append(row(s, c));
+  });
+}
+
+/* ---------- Search ---------- */
+const API = 'https://www.googleapis.com/youtube/v3/';
+async function api(path, params) {
+  const u = new URL(API + path);
+  Object.entries({ ...params, key: cfg.key }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetch(u.href);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error?.message || 'API error ' + r.status);
+  return j;
+}
+async function channelIds() {
+  const out = [];
+  for (const c of cfg.channels) {
+    if (/^UC[\w-]{22}$/.test(c)) { out.push(c); continue; }
+    if (!cfg.ids[c]) {
+      const j = await api('channels', { part: 'id', forHandle: c.startsWith('@') ? c : '@' + c });
+      if (j.items?.[0]) { cfg.ids[c] = j.items[0].id; store('kc_cfg', cfg); }
+      else { toast('Channel not found: ' + c); continue; }
+    }
+    out.push(cfg.ids[c]);
+  }
+  return out;
+}
+async function liveSearch() {
+  const q = $('#q').value.trim(); if (!q) return;
+  if (!cfg.key || !cfg.channels.length) { openCfg(); return; }
+  setSearching(true);
+  const res = $('#results');
+  res.innerHTML = '<div class="msg">Searching…</div>';
+  try {
+    const ids = await channelIds();
+    const lists = await Promise.all(ids.map(id => api('search', {
+      part: 'snippet', type: 'video', channelId: id, q, maxResults: 15, videoEmbeddable: 'true'
+    }).then(j => j.items)));
+    const merged = [];
+    for (let i = 0; lists.some(l => i < l.length); i++) lists.forEach(l => l[i] && merged.push(l[i]));
+    res.replaceChildren();
+    if (!merged.length) { res.innerHTML = '<div class="msg">No results. Try another spelling or title.</div>'; return; }
+    merged.forEach(it => {
+      const song = {
+        id: it.id.videoId, title: dec(it.snippet.title), channel: dec(it.snippet.channelTitle),
+        thumb: it.snippet.thumbnails.medium?.url || it.snippet.thumbnails.default.url
+      };
+      res.append(row(song, btn('Add', () => enqueue(song), 'primary')));
+    });
+  } catch (e) {
+    res.innerHTML = ''; const m = document.createElement('div'); m.className = 'msg'; m.textContent = 'Search failed: ' + e.message; res.append(m);
+  }
+}
+/* ---------- Local index (IndexedDB): free searching after one sync ---------- */
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('kc_db', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'id' });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+const dbtx = async (mode, fn) => {
+  const db = await dbp;
+  return new Promise((res, rej) => {
+    const t = db.transaction('songs', mode); const out = fn(t.objectStore('songs'));
+    t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
+  });
+};
+const dbAll = () => dbtx('readonly', s => s.getAll());
+const dbPut = items => dbtx('readwrite', s => items.forEach(i => s.put(i)));
+const norm = t => t.normalize('NFKC').toLowerCase();
+let songs = null;
+
+async function uploadsId(c) {
+  cfg.up = cfg.up || {};
+  if (cfg.up[c]) return cfg.up[c];
+  const p = /^UC[\w-]{22}$/.test(c) ? { id: c } : { forHandle: c.startsWith('@') ? c : '@' + c };
+  const j = await api('channels', { part: 'contentDetails', ...p });
+  if (!j.items?.[0]) throw new Error('Channel not found: ' + c);
+  cfg.up[c] = j.items[0].contentDetails.relatedPlaylists.uploads; store('kc_cfg', cfg);
+  return cfg.up[c];
+}
+async function sync() {
+  const out = $('#syncst'); let total = 0;
+  if (!cfg.key || !cfg.channels.length) { out.textContent = 'Enter your API key and at least one channel first.'; return; }
+  try {
+    for (const c of cfg.channels) {
+      const pid = await uploadsId(c); let token = '';
+      do {
+        const j = await api('playlistItems', { part: 'snippet', playlistId: pid, maxResults: 50, ...(token && { pageToken: token }) });
+        const items = j.items
+          .filter(i => i.snippet.resourceId?.videoId && !/^(Private|Deleted) video$/.test(i.snippet.title))
+          .map(i => ({ id: i.snippet.resourceId.videoId, title: i.snippet.title,
+                       channel: i.snippet.videoOwnerChannelTitle || i.snippet.channelTitle || '', n: norm(i.snippet.title) }));
+        await dbPut(items); total += items.length; token = j.nextPageToken || '';
+        out.textContent = 'Syncing… ' + total + ' songs';
+      } while (token);
+    }
+    songs = null; out.textContent = 'Done: ' + total + ' songs. Searches now run on your device for free.';
+  } catch (e) {
+    songs = null; out.textContent = 'Stopped at ' + total + ' songs: ' + e.message + ' Songs already saved are kept; run Sync again later.';
+  }
+}
+
+function showMsg(t, withLive) {
+  const m = document.createElement('div'); m.className = 'msg'; m.textContent = t;
+  if (withLive) { m.append(document.createElement('br'), btn('Search YouTube live (uses quota)', liveSearch)); }
+  $('#results').replaceChildren(m);
+}
+async function search() {
+  const q = $('#q').value.trim(); if (!q) return;
+  if (!songs) { try { songs = await dbAll(); } catch (e) { songs = []; } }
+  if (!songs.length) return liveSearch();
+  setSearching(true);
+  const terms = norm(q).split(/\s+/);
+  const hits = songs.filter(x => terms.every(t => x.n.includes(t))).slice(0, 60);
+  if (!hits.length) { showMsg('No matches in your synced songs.', true); return; }
+  const res = $('#results'); res.replaceChildren();
+  hits.forEach(h => {
+    const song = { id: h.id, title: h.title, channel: h.channel, thumb: 'https://i.ytimg.com/vi/' + h.id + '/mqdefault.jpg' };
+    res.append(row(song, btn('Add', () => enqueue(song), 'primary')));
+  });
+}
+function setSearching(on) {
+  $('#app').classList.toggle('searching', on);
+  document.body.classList.toggle('searching', on);
+  $('#close').hidden = !on;
+}
+
+/* ---------- Settings ---------- */
+function openCfg() {
+  $('#key').value = cfg.key; $('#chs').value = cfg.channels.join('\n');
+  $('#dlg').showModal();
+}
+function applyCfg() {
+  cfg.key = $('#key').value.trim();
+  cfg.channels = $('#chs').value.split('\n').map(s => s.trim()).filter(Boolean);
+  store('kc_cfg', cfg);
+}
+$('#save').onclick = () => { applyCfg(); $('#dlg').close(); toast('Saved'); };
+$('#sync').onclick = () => { applyCfg(); sync(); };
+$('#cancel').onclick = () => $('#dlg').close();
+$('#cfg').onclick = openCfg;
+$('#go').onclick = search;
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+$('#close').onclick = () => setSearching(false);
+$('#skip').onclick = next;
+
+render();
+if (!cfg.key) setTimeout(openCfg, 300);
+</script>
+</body>
+</html>
