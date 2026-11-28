@@ -91,6 +91,7 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 
 let cfg = load('kc_cfg', { key: '', channels: [], ids: {} });
 let st = load('kc_state', { now: null, q: [] });
+let emb = load('kc_emb', {});   // videoId -> true/false (embeddable)
 let player = null, ready = false, pending = false;
 
 const dec = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
@@ -111,7 +112,7 @@ window.onYouTubeIframeAPIReady = () => {
       onStateChange: e => { if (e.data === YT.PlayerState.ENDED) next(); },
       onError: e => {
         const c = e.data;
-        if (c === 101 || c === 150) { toast('Embedding disabled for this video (error ' + c + '). Skipping.'); next(); }
+        if (c === 101 || c === 150) { if (st.now) { emb[st.now.id] = false; store('kc_emb', emb); } toast('Cannot play ' + (st.now ? st.now.id : '') + ' (error ' + c + '): blocked from playing outside YouTube. Skipping.'); next(); }
         else if (c === 153 || c === 152) { toast('Player error ' + c + ': this page must be opened from an https address (e.g. GitHub Pages), not a local file or preview.'); }
         else { toast('Player error ' + c + ' (2 bad id, 5 html5 error, 100 removed).'); }
       }
@@ -274,14 +275,31 @@ function showMsg(t, withLive) {
   if (withLive) { m.append(document.createElement('br'), btn('Search YouTube live (uses quota)', liveSearch)); }
   $('#results').replaceChildren(m);
 }
+// Hide songs whose owner blocks embedding (about 1 API unit per 50 songs; results are remembered).
+async function filterEmbeddable(hits) {
+  const need = hits.filter(h => !(h.id in emb));
+  for (let i = 0; i < need.length; i += 50) {
+    const batch = need.slice(i, i + 50);
+    try {
+      const j = await api('videos', { part: 'status', id: batch.map(h => h.id).join(',') });
+      const ok = new Set(j.items.filter(v => v.status.embeddable).map(v => v.id));
+      batch.forEach(h => emb[h.id] = ok.has(h.id));
+    } catch (e) { break; }   // quota or network problem: leave unknown songs visible
+  }
+  store('kc_emb', emb);
+  return hits.filter(h => emb[h.id] !== false);
+}
 async function search() {
   const q = $('#q').value.trim(); if (!q) return;
   if (!songs) { try { songs = await dbAll(); } catch (e) { songs = []; } }
   if (!songs.length) return liveSearch();
   setSearching(true);
   const terms = norm(q).split(/\s+/);
-  const hits = songs.filter(x => terms.every(t => x.n.includes(t))).slice(0, 60);
+  let hits = songs.filter(x => terms.every(t => x.n.includes(t))).slice(0, 100);
   if (!hits.length) { showMsg('No matches in your synced songs.', true); return; }
+  showMsg('Checking which songs can be played here…');
+  hits = (await filterEmbeddable(hits)).slice(0, 60);
+  if (!hits.length) { showMsg('Matches found, but none of them allow playing outside YouTube.', true); return; }
   const res = $('#results'); res.replaceChildren();
   hits.forEach(h => {
     const song = { id: h.id, title: h.title, channel: h.channel, thumb: 'https://i.ytimg.com/vi/' + h.id + '/mqdefault.jpg' };
