@@ -40,6 +40,7 @@ input,textarea{font:inherit;color:var(--text);background:#0f0d16;border:1px soli
 .results .row{padding:12px 15px;gap:15px;height:84px}
 .results .row .t b{font-size:28px;line-height:29px}
 .results .row button{font-size:22px;padding:9px 20px;flex:none}
+.results .row .acts{display:flex;gap:8px;flex:none}
 .results:empty{display:none}
 .row{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 .row img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;flex:none}
@@ -180,6 +181,15 @@ function enqueue(song) {
   if (!st.now) play(song); else { st.q.push(song); save(); render(); }
   toast('Added: ' + song.title.slice(0, 40));
 }
+function enqueueNext(song) {
+  if (!st.now) play(song); else { st.q.unshift(song); save(); render(); }
+  toast('Next: ' + song.title.slice(0, 40));
+}
+function actions(song) {
+  const d = document.createElement('div'); d.className = 'acts';
+  d.append(btn('Next', () => enqueueNext(song), '', 'Play next'), btn('Add', () => enqueue(song), 'primary', 'Add to end of queue'));
+  return d;
+}
 function move(i, d) {
   const j = i + d; if (j < 0 || j >= st.q.length) return;
   [st.q[i], st.q[j]] = [st.q[j], st.q[i]]; save(); render();
@@ -202,7 +212,7 @@ function btn(label, fn, cls, title) {
   return b;
 }
 // Single-line queue bar: now playing + the next few songs, titles scroll sideways if they do not fit, "+N" for the rest.
-const shownCount = () => innerWidth >= 1100 ? 5 : innerWidth >= 800 ? 4 : 3;
+const shownCount = () => 3;
 function renderChips() {
   const box = $('#chips'); box.replaceChildren();
   const add = (text, cls) => {
@@ -290,7 +300,7 @@ async function liveSearch() {
         id: it.id.videoId, title: dec(it.snippet.title), channel: dec(it.snippet.channelTitle),
         thumb: it.snippet.thumbnails.medium?.url || it.snippet.thumbnails.default.url
       };
-      res.append(row(song, btn('Add', () => enqueue(song), 'primary'), true));
+      res.append(row(song, actions(song), true));
     });
   } catch (e) {
     res.innerHTML = ''; const m = document.createElement('div'); m.className = 'msg'; m.textContent = 'Search failed: ' + e.message; res.append(m);
@@ -469,7 +479,7 @@ async function search() {
   const res = $('#results'); res.replaceChildren();
   hits.forEach(h => {
     const song = { id: h.id, title: h.title, channel: h.channel, thumb: 'https://i.ytimg.com/vi/' + h.id + '/mqdefault.jpg' };
-    res.append(row(song, btn('Add', () => enqueue(song), 'primary'), true));
+    res.append(row(song, actions(song), true));
   });
 }
 function setSearching(on) {
