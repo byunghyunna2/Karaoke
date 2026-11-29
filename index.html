@@ -40,7 +40,9 @@ input,textarea{font:inherit;color:var(--text);background:#0f0d16;border:1px soli
 .ctl{display:flex;gap:4px}
 .ctl button{padding:4px 8px}
 .msg{padding:14px;color:var(--dim)}
-dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;max-width:520px;width:92%}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;max-width:520px;width:92%;max-height:92dvh;overflow:auto}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btns.end{justify-content:flex-end}
 dialog::backdrop{background:#000a}
 dialog label{display:block;margin:12px 0 4px;color:var(--dim)}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#000d;padding:8px 14px;border-radius:20px;display:none;z-index:9}
@@ -79,17 +81,21 @@ dialog label{display:block;margin:12px 0 4px;color:var(--dim)}
  <label for="chs">Official channels (one per line: @handle or channel ID starting with UC)</label>
  <textarea id="chs" rows="4" placeholder="@example-handle&#10;UCxxxxxxxxxxxxxxxxxxxxxx"></textarea>
  <p class="msg" id="syncst" style="padding:10px 0 0">Sync once to search on your device without using API quota. Until then, searches use live YouTube search.</p>
- <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
+ <div class="btns">
   <button id="sync">Sync songs</button>
+  <button id="plsync" title="Read each channel's playlists (cheap)">Sync playlists</button>
+  <button id="backfill" title="Only for channels with more than 20,000 uploads">Backfill older songs</button>
+  <button id="resetbf" title="Forget backfill progress">Reset backfill</button>
+ </div>
+ <div class="btns">
+  <button id="count" title="Show how many songs are saved">Song count</button>
   <button id="export" title="Save your song list to a file">Export</button>
   <button id="import" title="Load a song list file">Import</button>
   <input type="file" id="file" accept=".json,application/json" hidden>
-  <button id="count" title="Show how many songs are saved">Song count</button>
-  <button id="plsync" title="Read each channel's playlists (cheap)">Sync playlists</button>
-  <button id="resetbf" title="Forget backfill progress">Reset backfill</button>
-  <button id="backfill" title="Only for channels with more than 20,000 uploads">Backfill older songs</button>
+ </div>
+ <div class="btns end">
   <button id="cancel">Cancel</button><button class="primary" id="save">Save</button>
- </p>
+ </div>
 </dialog>
 
 <script>
