@@ -14,25 +14,38 @@ button:hover{border-color:var(--accent)}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 button.primary{background:var(--accent);border-color:var(--accent);color:#1a0b14;font-weight:700}
 input,textarea{font:inherit;color:var(--text);background:#0f0d16;border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
-.app{display:grid;grid-template-columns:1fr 340px;height:100dvh}
-.main{display:flex;flex-direction:column;min-height:0;min-width:0}
-.stage{flex:1 1 auto;min-height:0;background:#000;display:flex;justify-content:center;transition:flex-basis .2s}
-.screen{aspect-ratio:16/9;height:100%;max-width:100%}
+.app{position:relative;height:100dvh;overflow:hidden;background:#000}
+.stage{position:absolute;inset:0;background:#000}
+.screen{width:100%;height:100%}
 .screen iframe{width:100%;height:100%;display:block}
-.empty{display:grid;place-items:center;height:100%;color:var(--dim);text-align:center;padding:16px}
-.searchbar{display:flex;gap:8px;padding:10px;background:var(--panel);border-bottom:1px solid var(--line)}
-.searchbar input{flex:1}
-.dock{position:relative;flex:none}
-.results{display:none;position:absolute;left:0;right:0;top:100%;max-height:28dvh;overflow:auto;z-index:5;background:rgba(20,18,28,.94);backdrop-filter:blur(6px);border-bottom:2px solid var(--accent)}
-.searching .results{display:block}
+.hint{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);text-align:center;padding:16px;pointer-events:none}
+.hint[hidden]{display:none}
+.qbar{position:absolute;top:0;left:0;right:0;height:44px;z-index:8;display:flex;gap:6px;align-items:center;padding:0 8px;background:rgba(29,26,41,.88);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.qbar button{padding:4px 9px;flex:none}
+.chips{flex:1;display:flex;gap:6px;min-width:0;align-items:center;cursor:pointer}
+.chip{flex:1 1 0;min-width:0;background:#0f0d16;border:1px solid var(--line);border-radius:14px;padding:3px 10px;font-size:13px;line-height:1.5;overflow:hidden}
+.chip.now{border-color:var(--accent);background:#3a1630}
+.chip.empty{color:var(--dim)}
+.mq{display:block;overflow:hidden;white-space:nowrap}
+.mq>span{display:inline-block}
+.mq>span.run{animation:mq var(--dur,8s) linear 1s infinite alternate}
+@keyframes mq{to{transform:translateX(var(--shift,0))}}
+.more{flex:none;padding:3px 10px;border-radius:14px;background:var(--accent);color:#1a0b14;font-weight:700;font-size:13px}
+.spanel{display:none;position:absolute;left:8px;top:48px;width:min(640px,calc(100% - 16px));max-height:60dvh;z-index:7;flex-direction:column;background:rgba(20,18,28,.95);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.sopen .spanel{display:flex}
+.sbox{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.sbox input{flex:1;padding:8px 10px}
+.results{flex:1;overflow:auto;min-height:0}
+.results:empty{display:none}
 .row{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 .row img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;flex:none}
 .row .t{flex:1;min-width:0}
 .row .t b{display:block;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .row .t small{color:var(--dim)}
-.side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
-.side header{display:flex;justify-content:space-between;align-items:center;padding:10px;border-bottom:1px solid var(--line)}
-.side h2{margin:0;font-size:16px}
+.qlist{display:none;position:absolute;right:8px;top:48px;width:min(380px,calc(100% - 16px));max-height:60dvh;z-index:7;flex-direction:column;background:rgba(29,26,41,.95);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.qopen .qlist{display:flex}
+.qlist header{padding:10px;border-bottom:1px solid var(--line)}
+.qlist h2{margin:0;font-size:16px}
 .now{padding:10px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,#3a1630,transparent)}
 .now small{color:var(--accent2)}
 .list{flex:1;overflow:auto;min-height:0}
@@ -46,28 +59,29 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 dialog::backdrop{background:#000a}
 dialog label{display:block;margin:12px 0 4px;color:var(--dim)}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#000d;padding:8px 14px;border-radius:20px;display:none;z-index:9}
-@media (max-width:800px){
- .app{grid-template-columns:1fr;grid-template-rows:62% 1fr}
- .side{border-left:0;border-top:1px solid var(--line)}
-}
-@media (prefers-reduced-motion:reduce){.stage{transition:none}}
+@media (prefers-reduced-motion:reduce){.mq>span.run{animation:none}}
 </style>
 </head>
 <body>
 <div class="app" id="app">
- <section class="main">
-  <div class="dock">
-  <div class="searchbar">
-   <input id="q" type="search" placeholder="Search TJ / Kumyoung songs" enterkeyhint="search" autocomplete="off">
-   <button class="primary" id="go">Search</button>
-   <button id="close" hidden>Close</button>
+ <div class="stage"><div class="screen" id="screen"><div id="yt"></div></div><div class="hint" id="hint">Tap 🔍 to search for a song</div></div>
+ <div class="qbar">
+  <button id="sbtn" title="Search" aria-label="Search">🔍</button>
+  <div class="chips" id="chips" title="Tap to see the full queue"></div>
+  <button id="skip" title="Skip to next song" aria-label="Skip">⏭</button>
+  <button id="cfg" title="Settings" aria-label="Settings">⚙</button>
+  <button id="fs" title="Full screen" aria-label="Full screen">⛶</button>
+ </div>
+ <div class="spanel">
+  <div class="sbox">
+   <input id="q" type="search" placeholder="Search songs" enterkeyhint="search" autocomplete="off">
+   <button class="primary" id="go">Go</button>
+   <button id="close">Close</button>
   </div>
   <div class="results" id="results"></div>
-  </div>
-  <div class="stage"><div class="screen" id="screen"><div id="yt"></div></div></div>
- </section>
- <aside class="side">
-  <header><h2>Queue</h2><span><button id="skip">Skip</button> <button id="cfg">Settings</button></span></header>
+ </div>
+ <aside class="qlist">
+  <header><h2 id="qtitle">Queue</h2></header>
   <div class="now" id="now" hidden></div>
   <div class="list" id="list"></div>
  </aside>
@@ -170,7 +184,30 @@ function btn(label, fn, cls, title) {
   if (cls) b.className = cls; if (title) b.title = title; b.setAttribute('aria-label', title || label);
   return b;
 }
+// Single-line queue bar: now playing + the next few songs, titles scroll sideways if they do not fit, "+N" for the rest.
+const shownCount = () => innerWidth >= 1100 ? 5 : innerWidth >= 800 ? 4 : 3;
+function renderChips() {
+  const box = $('#chips'); box.replaceChildren();
+  const add = (text, cls) => {
+    const c = document.createElement('div'); c.className = 'chip ' + (cls || '');
+    const m = document.createElement('span'); m.className = 'mq';
+    const t = document.createElement('span'); t.textContent = text; m.append(t); c.append(m); box.append(c);
+  };
+  if (!st.now && !st.q.length) add('Queue is empty. Tap 🔍 to add songs.', 'empty');
+  if (st.now) add('▶ ' + st.now.title, 'now');
+  const k = shownCount();
+  st.q.slice(0, k).forEach((s, i) => add((i + 1) + '. ' + s.title));
+  if (st.q.length > k) { const m = document.createElement('div'); m.className = 'more'; m.textContent = '+' + (st.q.length - k); box.append(m); }
+  requestAnimationFrame(() => box.querySelectorAll('.mq').forEach(m => {
+    const t = m.firstChild, d = t.scrollWidth - m.clientWidth;
+    if (d > 2) { t.style.setProperty('--shift', -d + 'px'); t.style.setProperty('--dur', Math.max(4, d / 30) + 's'); t.classList.add('run'); }
+  }));
+}
+let rzTimer; addEventListener('resize', () => { clearTimeout(rzTimer); rzTimer = setTimeout(renderChips, 200); });
 function render() {
+  renderChips();
+  $('#qtitle').textContent = 'Queue' + (st.q.length ? ' (' + st.q.length + ' waiting)' : '');
+  $('#hint').hidden = !!st.now;
   const now = $('#now');
   now.hidden = !st.now;
   if (st.now) { now.innerHTML = '<small>Now playing</small><div></div>'; now.lastChild.textContent = st.now.title; }
@@ -417,9 +454,10 @@ async function search() {
   });
 }
 function setSearching(on) {
-  $('#app').classList.toggle('searching', on);
+  const a = $('#app');
+  a.classList.toggle('searching', on);
+  if (on) { a.classList.add('sopen'); a.classList.remove('qopen'); } else a.classList.remove('sopen');
   document.body.classList.toggle('searching', on);
-  $('#close').hidden = !on;
 }
 
 /* ---------- Settings ---------- */
@@ -487,8 +525,15 @@ $('#cfg').onclick = openCfg;
 $('#go').onclick = search;
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
 $('#close').onclick = () => setSearching(false);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') setSearching(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { setSearching(false); $('#app').classList.remove('qopen'); } });
 $('#skip').onclick = next;
+$('#sbtn').onclick = () => {
+  const open = $('#app').classList.toggle('sopen');
+  if (open) { $('#app').classList.remove('qopen'); $('#q').focus(); } else setSearching(false);
+};
+$('#chips').onclick = () => { const o = $('#app').classList.toggle('qopen'); if (o) setSearching(false); };
+if (!document.fullscreenEnabled) $('#fs').hidden = true;
+$('#fs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else $('#app').requestFullscreen(); };
 
 render();
 if (!cfg.key) setTimeout(openCfg, 300);
