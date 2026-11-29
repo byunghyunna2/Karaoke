@@ -132,13 +132,16 @@ const tag = document.createElement('script');
 tag.src = 'https://www.youtube.com/iframe_api';
 document.head.appendChild(tag);
 
+// Turn off YouTube's subtitles/captions (auto-generated ones can be wrong). unloadModule is not officially documented, so it may not work everywhere.
+function hideCaptions() { try { player.unloadModule('captions'); player.unloadModule('cc'); } catch (e) {} }
+
 window.onYouTubeIframeAPIReady = () => {
   player = new YT.Player('yt', {
     width: '100%', height: '100%',
-    playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, ...(location.protocol.startsWith('http') && { origin: location.origin, widget_referrer: location.href }) },
+    playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, ...(location.protocol.startsWith('http') && { origin: location.origin, widget_referrer: location.href }) },
     events: {
       onReady: () => { ready = true; if (st.now) (pending ? player.loadVideoById(st.now.id) : player.cueVideoById(st.now.id)); pending = false; },
-      onStateChange: e => { if (e.data === YT.PlayerState.ENDED) next(); },
+      onStateChange: e => { if (e.data === YT.PlayerState.PLAYING) hideCaptions(); if (e.data === YT.PlayerState.ENDED) next(); },
       onError: e => {
         const c = e.data;
         if (c === 101 || c === 150) { if (st.now) { emb[st.now.id] = false; store('kc_emb', emb); } toast('Cannot play ' + (st.now ? st.now.id : '') + ' (error ' + c + '): blocked from playing outside YouTube. Skipping.'); next(); }
