@@ -81,6 +81,8 @@ dialog label{display:block;margin:12px 0 4px;color:var(--dim)}
  <p class="msg" id="syncst" style="padding:10px 0 0">Sync once to search on your device without using API quota. Until then, searches use live YouTube search.</p>
  <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
   <button id="sync">Sync songs</button>
+  <button id="plsync" title="Read each channel's playlists (cheap)">Sync playlists</button>
+  <button id="resetbf" title="Forget backfill progress">Reset backfill</button>
   <button id="backfill" title="Only for channels with more than 20,000 uploads">Backfill older songs</button>
   <button id="cancel">Cancel</button><button class="primary" id="save">Save</button>
  </p>
@@ -213,6 +215,10 @@ async function liveSearch() {
     for (let i = 0; lists.some(l => i < l.length); i++) lists.forEach(l => l[i] && merged.push(l[i]));
     res.replaceChildren();
     if (!merged.length) { res.innerHTML = '<div class="msg">No results. Try another spelling or title.</div>'; return; }
+    // Remember live results locally so the same songs are free to find next time (all are embeddable: search filtered them).
+    dbPut(merged.map(it => ({ id: it.id.videoId, title: dec(it.snippet.title), channel: dec(it.snippet.channelTitle), n: norm(dec(it.snippet.title)) })))
+      .then(() => { songs = null; }).catch(() => {});
+    merged.forEach(it => { emb[it.id.videoId] = true; }); store('kc_emb', emb);
     merged.forEach(it => {
       const song = {
         id: it.id.videoId, title: dec(it.snippet.title), channel: dec(it.snippet.channelTitle),
@@ -252,25 +258,27 @@ async function uploadsId(c) {
   return cfg.up[c];
 }
 async function sync() {
-  const out = $('#syncst'); let total = 0;
+  const out = $('#syncst'); let total = 0; const report = [];
   if (!cfg.key || !cfg.channels.length) { out.textContent = 'Enter your API key and at least one channel first.'; return; }
   try {
     for (const c of cfg.channels) {
-      const pid = await uploadsId(c); let token = '', chN = 0, oldest = '';
+      const pid = await uploadsId(c); let token = '', chN = 0, oldest = '', apiTotal = 0;
       do {
         const j = await api('playlistItems', { part: 'snippet', playlistId: pid, maxResults: 50, ...(token && { pageToken: token }) });
         const items = j.items
           .filter(i => i.snippet.resourceId?.videoId && !/^(Private|Deleted) video$/.test(i.snippet.title))
           .map(i => ({ id: i.snippet.resourceId.videoId, title: i.snippet.title,
                        channel: i.snippet.videoOwnerChannelTitle || i.snippet.channelTitle || '', n: norm(i.snippet.title) }));
+        if (!apiTotal) apiTotal = j.pageInfo?.totalResults || 0;
         j.items.forEach(i => { const d = i.snippet.publishedAt; if (d && (!oldest || d < oldest)) oldest = d; });
         await dbPut(items); total += items.length; chN += items.length; token = j.nextPageToken || '';
         out.textContent = 'Syncing… ' + total + ' songs';
       } while (token);
+      report.push(c + ': YouTube reports ' + apiTotal + ' items, received ' + chN + ' (last page token: ' + (token ? 'present' : 'none') + ')');
       // Channel hit YouTube's ~20,000 upload-list cap: remember where older songs begin.
       if (chN >= 19900 && oldest && !cfg.deep[c]) { cfg.deep[c] = { before: oldest }; store('kc_cfg', cfg); }
     }
-    songs = null; out.textContent = 'Done: ' + total + ' songs. Searches now run on your device for free.';
+    songs = null; out.textContent = 'Done: ' + total + ' songs. ' + report.join(' | ');
   } catch (e) {
     songs = null; out.textContent = 'Stopped at ' + total + ' songs: ' + e.message + ' Songs already saved are kept; run Sync again later.';
   }
@@ -282,7 +290,9 @@ async function backfill() {
   const out = $('#syncst'); let pages = 0, added = 0;
   const targets = cfg.channels.filter(c => cfg.deep[c] && !cfg.deep[c].done);
   if (!cfg.key || !cfg.channels.length) { out.textContent = 'Enter your API key and channels first.'; return; }
-  if (!targets.length) { out.textContent = 'Nothing to backfill. Run Sync songs first; backfill is only needed for channels with more than 20,000 uploads (or when already finished).'; return; }
+  if (!targets.length) { const fin = cfg.channels.filter(c => cfg.deep[c]?.done).map(c => c + ': no more playable videos found before ' + cfg.deep[c].before.slice(0, 10));
+    out.textContent = fin.length ? 'Backfill finished. ' + fin.join('; ') + '. Search returns only videos that allow embedding, so blocked ones are not included.' : 'Nothing to backfill. Run Sync songs first; backfill is only needed for channels with more than 20,000 uploads.';
+    return; }
   try {
     for (const c of targets) {
       const st = cfg.deep[c]; const chId = 'UC' + (await uploadsId(c)).slice(2);
@@ -298,7 +308,7 @@ async function backfill() {
           await dbPut(items); got += items.length; added += items.length; token = j.nextPageToken || '';
           out.textContent = 'Backfilling… ' + added + ' older songs (' + pages + ' pages, about ' + pages * 100 + ' units used)';
         } while (token);
-        if (!got) { st.done = true; store('kc_cfg', cfg); break; }          // nothing older: finished
+        if (!got) { st.done = true; store('kc_cfg', cfg); out.textContent = 'Search ran out of playable videos before ' + st.before.slice(0, 10) + ' (' + added + ' songs added this run).'; break; }          // nothing older: finished
         if (lowest && lowest < st.before) st.before = lowest;
         else st.before = new Date(new Date(st.before) - 1000).toISOString();  // guarantee progress
         store('kc_cfg', cfg);                                                 // resumable
@@ -306,9 +316,45 @@ async function backfill() {
       if (pages >= BACKFILL_PAGES) break;
     }
     songs = null;
-    out.textContent = 'Backfill paused after ' + added + ' songs (' + pages + ' pages). ' + (cfg.channels.some(c => cfg.deep[c] && !cfg.deep[c].done) ? 'Press Backfill again tomorrow to continue where it stopped.' : 'Finished.');
+    out.textContent = 'Backfill paused after ' + added + ' songs (' + pages + ' pages). ' + (cfg.channels.some(c => cfg.deep[c] && !cfg.deep[c].done) ? 'Press Backfill again tomorrow to continue where it stopped.' : 'Finished. Search found no more playable videos before ' + targets.map(c => cfg.deep[c].before.slice(0, 10)).join(', ') + '.');
   } catch (e) {
     songs = null; out.textContent = 'Backfill stopped after ' + added + ' songs: ' + e.message + ' Progress is saved; press again later.';
+  }
+}
+
+// Sync every public playlist of each channel (1 API unit per page of 50). Can reach songs older than the 20,000 upload cap.
+const PL_UNITS = 3000;   // max units per click; press again to continue
+const listSize = async () => { try { return (await dbAll()).length; } catch (e) { return '?'; } };
+async function syncPlaylists() {
+  const out = $('#syncst'); let units = 0, total = 0, lists = 0;
+  if (!cfg.key || !cfg.channels.length) { out.textContent = 'Enter your API key and channels first.'; return; }
+  cfg.pl = cfg.pl || {};
+  const toSong = i => ({ id: i.snippet.resourceId.videoId, title: i.snippet.title,
+    channel: i.snippet.videoOwnerChannelTitle || i.snippet.channelTitle || '', n: norm(i.snippet.title) });
+  try {
+    for (const c of cfg.channels) {
+      const up = await uploadsId(c); const chId = 'UC' + up.slice(2); let tok = '';
+      do {
+        const j = await api('playlists', { part: 'snippet', channelId: chId, maxResults: 50, ...(tok && { pageToken: tok }) }); units++;
+        for (const pl of j.items) {
+          if (cfg.pl[pl.id] || pl.id === up) continue;
+          if (units >= PL_UNITS) { const e = new Error('Paused at about ' + units + ' units.'); e.paused = true; throw e; }
+          let t2 = '';
+          do {
+            const k = await api('playlistItems', { part: 'snippet', playlistId: pl.id, maxResults: 50, ...(t2 && { pageToken: t2 }) }); units++;
+            const items = k.items.filter(i => i.snippet.resourceId?.videoId && !/^(Private|Deleted) video$/.test(i.snippet.title)).map(toSong);
+            await dbPut(items); total += items.length; t2 = k.nextPageToken || '';
+            out.textContent = 'Playlists… ' + lists + ' done, ' + total + ' songs checked (' + units + ' units)';
+          } while (t2);
+          cfg.pl[pl.id] = 1; lists++; store('kc_cfg', cfg);   // resumable
+        }
+        tok = j.nextPageToken || '';
+      } while (tok);
+    }
+    songs = null; out.textContent = 'Playlists done: ' + lists + ' playlists, ' + total + ' songs checked (' + units + ' units). Your list now has ' + await listSize() + ' unique songs.';
+  } catch (e) {
+    songs = null;
+    out.textContent = (e.paused ? e.message + ' Press Sync playlists again to continue.' : 'Stopped: ' + e.message + ' Progress is saved; press again later.') + ' (' + lists + ' playlists, ' + total + ' songs checked so far). Your list has ' + await listSize() + ' unique songs.';
   }
 }
 
@@ -378,6 +424,8 @@ function applyCfg() {
 }
 $('#save').onclick = () => { applyCfg(); $('#dlg').close(); toast('Saved'); };
 $('#sync').onclick = () => { applyCfg(); sync(); };
+$('#plsync').onclick = () => { applyCfg(); syncPlaylists(); };
+$('#resetbf').onclick = () => { cfg.deep = {}; store('kc_cfg', cfg); $('#syncst').textContent = 'Backfill reset. Press Sync songs again to set it up, then Backfill.'; };
 $('#backfill').onclick = () => { applyCfg(); backfill(); };
 $('#cancel').onclick = () => $('#dlg').close();
 $('#cfg').onclick = openCfg;
