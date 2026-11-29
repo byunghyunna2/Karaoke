@@ -31,11 +31,11 @@ input,textarea{font:inherit;color:var(--text);background:#0f0d16;border:1px soli
 .mq>span.run{animation:mq var(--dur,8s) linear 1s infinite alternate}
 @keyframes mq{to{transform:translateX(var(--shift,0))}}
 .more{flex:none;padding:3px 10px;border-radius:14px;background:var(--accent);color:#1a0b14;font-weight:700;font-size:13px}
-.spanel{display:none;position:absolute;left:8px;top:48px;width:min(640px,calc(100% - 16px));max-height:60dvh;z-index:7;flex-direction:column;background:rgba(20,18,28,.95);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.spanel{display:none;position:absolute;left:8px;right:8px;top:48px;max-height:80dvh;z-index:7;flex-direction:column;background:rgba(20,18,28,.95);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .sopen .spanel{display:flex}
 .sbox{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
 .sbox input{flex:1;padding:8px 10px}
-.results{flex:1;overflow:auto;min-height:0}
+.results{flex:none;max-height:288px;overflow:auto}
 .results:empty{display:none}
 .row{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 .row img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;flex:none}
