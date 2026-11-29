@@ -81,6 +81,10 @@ dialog label{display:block;margin:12px 0 4px;color:var(--dim)}
  <p class="msg" id="syncst" style="padding:10px 0 0">Sync once to search on your device without using API quota. Until then, searches use live YouTube search.</p>
  <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
   <button id="sync">Sync songs</button>
+  <button id="export" title="Save your song list to a file">Export</button>
+  <button id="import" title="Load a song list file">Import</button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+  <button id="count" title="Show how many songs are saved">Song count</button>
   <button id="plsync" title="Read each channel's playlists (cheap)">Sync playlists</button>
   <button id="resetbf" title="Forget backfill progress">Reset backfill</button>
   <button id="backfill" title="Only for channels with more than 20,000 uploads">Backfill older songs</button>
@@ -424,6 +428,51 @@ function applyCfg() {
 }
 $('#save').onclick = () => { applyCfg(); $('#dlg').close(); toast('Saved'); };
 $('#sync').onclick = () => { applyCfg(); sync(); };
+$('#export').onclick = async () => {
+  const out = $('#syncst');
+  try {
+    const all = await dbAll();
+    if (!all.length) { out.textContent = 'Nothing to export yet.'; return; }
+    const data = { app: 'karaoke-queue', version: 1, exported: new Date().toISOString(),
+                   songs: all.map(x => ({ id: x.id, title: x.title, channel: x.channel })) };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = 'karaoke-songs-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    out.textContent = 'Exported ' + all.length.toLocaleString() + ' songs.';
+  } catch (e) { out.textContent = 'Export failed: ' + e.message; }
+};
+$('#import').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const out = $('#syncst'); const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const list = Array.isArray(data) ? data : data.songs;
+    if (!Array.isArray(list)) throw new Error('This file is not a song list.');
+    const items = list.filter(x => x && typeof x.id === 'string' && typeof x.title === 'string')
+      .map(x => ({ id: x.id, title: x.title, channel: x.channel || '', n: norm(x.title) }));
+    if (!items.length) throw new Error('No songs found in the file.');
+    const before = await listSize();
+    for (let i = 0; i < items.length; i += 5000) {
+      await dbPut(items.slice(i, i + 5000));
+      out.textContent = 'Importing… ' + Math.min(i + 5000, items.length).toLocaleString() + ' of ' + items.length.toLocaleString();
+    }
+    songs = null;
+    const after = await listSize();
+    out.textContent = 'Imported ' + items.length.toLocaleString() + ' songs. List size: ' + before.toLocaleString() + ' to ' + after.toLocaleString() + '.';
+  } catch (err) { out.textContent = 'Import failed: ' + err.message; }
+};
+$('#count').onclick = async () => {
+  const out = $('#syncst');
+  try {
+    const all = await dbAll(); const by = {};
+    all.forEach(x => { const k = x.channel || 'Unknown'; by[k] = (by[k] || 0) + 1; });
+    const parts = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ': ' + n.toLocaleString());
+    out.textContent = 'Songs saved: ' + all.length.toLocaleString() + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+  } catch (e) { out.textContent = 'Could not read the song list: ' + e.message; }
+};
 $('#plsync').onclick = () => { applyCfg(); syncPlaylists(); };
 $('#resetbf').onclick = () => { cfg.deep = {}; store('kc_cfg', cfg); $('#syncst').textContent = 'Backfill reset. Press Sync songs again to set it up, then Backfill.'; };
 $('#backfill').onclick = () => { applyCfg(); backfill(); };
